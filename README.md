@@ -11,6 +11,20 @@ nwall_ip remove   # remove all nwall firewall rules and sets
 
 Run it from a directory containing `config.yml` (see `example.config.yml`).
 
+To run every 20 minutes, add this to root's crontab (`crontab -e`):
+
+```cron
+*/20 * * * * flock -n /run/lock/nwall_ip.lock sh -c '/opt/nwall_ip/nwall_ip 2>&1 | systemd-cat -t nwall_ip'
+```
+
+`flock -n` skips a run if the previous one is still running. Output and errors go to the systemd journal under the `nwall_ip` identifier, using the server's existing journal rotation and retention settings. Existing blocks and tarpits remain active between runs.
+
+View the logs with:
+
+```sh
+journalctl -t nwall_ip
+```
+
 ## Configuration
 
 ```yaml

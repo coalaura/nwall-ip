@@ -235,11 +235,6 @@ func removeIPTablesJumps(binary, table, parent, chain string) error {
 }
 
 func removeIPTablesChain(binary, table, parent, chain string) error {
-	err := removeIPTablesJumps(binary, table, parent, chain)
-	if err != nil {
-		return err
-	}
-
 	exists, err := commandSucceeds(binary, "-w", "-t", table, "-S", chain)
 	if err != nil {
 		return err
@@ -247,6 +242,12 @@ func removeIPTablesChain(binary, table, parent, chain string) error {
 
 	if !exists {
 		return nil
+	}
+
+	// iptables-nft rejects a jump check when its target chain does not exist.
+	err = removeIPTablesJumps(binary, table, parent, chain)
+	if err != nil {
+		return err
 	}
 
 	err = runCommand(nil, binary, "-w", "-t", table, "-F", chain)
