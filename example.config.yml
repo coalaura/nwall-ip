@@ -11,6 +11,9 @@ access_log:
 # Score an IP needs before it gets blocked. Defaults to 10.
 block_score: 10
 
+# Optional: drop (default) or tarpit. Tarpit requires xtables-addons TARPIT for IPv4 and IPv6.
+block_action: drop
+
 path_rules:
   - match: contains
     pattern: /wp-

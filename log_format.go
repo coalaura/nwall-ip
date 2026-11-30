@@ -106,8 +106,11 @@ func CompileLogFormat(value string) (LogFormat, error) {
 	}
 
 	tokens := make([]LogFormatToken, 0, 16)
-	seenCaptures := [logCaptureCount]bool{}
-	literalStart := 0
+
+	var (
+		seenCaptures [logCaptureCount]bool
+		literalStart int
+	)
 
 	for position := 0; position < len(value); {
 		if value[position] != '$' {

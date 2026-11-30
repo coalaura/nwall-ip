@@ -50,6 +50,11 @@ func run(args []string) error {
 		return err
 	}
 
+	err = checkFirewallSupport(config.BlockAction)
+	if err != nil {
+		return err
+	}
+
 	logFormat, err := CompileLogFormat(config.AccessLog.Format)
 	if err != nil {
 		return fmt.Errorf("access_log.format: %w", err)
@@ -176,7 +181,7 @@ func run(args []string) error {
 		return err
 	}
 
-	err = ApplyFirewall(results, whitelist, minimumScore)
+	err = ApplyFirewall(results, whitelist, minimumScore, config.BlockAction)
 	if err != nil {
 		return err
 	}

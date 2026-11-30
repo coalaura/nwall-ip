@@ -1,6 +1,6 @@
 # nwall_ip
 
-Companion tool for [coalaura/nwall](https://github.com/coalaura/nwall): nwall hard-closes matching requests (logged as status `444`); nwall_ip scans the Nginx access logs in `/var/log/nginx`, scores client IPs by their rejected requests and requested paths, and blocks repeat offenders on ports 80/443 at the firewall level via ipset and iptables. State is persisted between runs so only new log lines are counted.
+Companion tool for [coalaura/nwall](https://github.com/coalaura/nwall): nwall hard-closes matching requests (logged as status `444`); nwall_ip scans the Nginx access logs in `/var/log/nginx`, scores client IPs by their rejected requests and requested paths and blocks repeat offenders on ports 80/443 at the firewall level via ipset and iptables. State is persisted between runs so only new log lines are counted.
 
 ## Usage
 
@@ -30,7 +30,12 @@ path_rules:            # score points per matching request path
     score: 4
 
 block_score: 10        # optional; score an IP needs before it gets blocked
+block_action: drop     # optional; drop (default) or tarpit
 ```
+
+With `block_action: tarpit`, blocked TCP traffic on ports 80/443 uses the xtables-addons `TARPIT` target for IPv4 and IPv6; UDP is still dropped. Install the xtables-addons userspace extension and a matching `xt_TARPIT` kernel module on the host. Startup verifies TARPIT and `CT --notrack` support for both families before scanning logs or updating saved state, and fails with an error if unavailable. The default `drop` action does not require or check TARPIT support.
+
+Tarpit mode disables connection tracking for matching incoming TCP traffic and outgoing replies to avoid allocating per-connection state. Switching back to `drop` or running `nwall_ip remove` removes these additional raw-table rules. Existing conntrack entries are not purged.
 
 ## Scoring
 

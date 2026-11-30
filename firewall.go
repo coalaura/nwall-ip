@@ -12,9 +12,11 @@ const (
 	defaultBlockScore = uint64(10)
 	firewallGroupName = "nwall"
 	firewallIPv6Set   = "nwall6"
+	firewallRawInput  = "nwall-in"
+	firewallRawOutput = "nwall-out"
 )
 
-func ApplyFirewall(results []IPResult, whitelist map[netip.Addr]struct{}, minimumScore uint64) error {
+func ApplyFirewall(results []IPResult, whitelist map[netip.Addr]struct{}, minimumScore uint64, action BlockAction) error {
 	ipv4Addresses := make([]netip.Addr, 0, len(results))
 	ipv6Addresses := make([]netip.Addr, 0)
 
@@ -40,12 +42,12 @@ func ApplyFirewall(results []IPResult, whitelist map[netip.Addr]struct{}, minimu
 		return err
 	}
 
-	err = configureIPTables("iptables", firewallGroupName)
+	err = configureIPTables("iptables", firewallGroupName, action)
 	if err != nil {
 		return err
 	}
 
-	err = configureIPTables("ip6tables", firewallIPv6Set)
+	err = configureIPTables("ip6tables", firewallIPv6Set, action)
 	if err != nil {
 		return err
 	}
@@ -108,25 +110,24 @@ func replaceIPSet(setName, family string, addresses []netip.Addr) error {
 	return nil
 }
 
-func configureIPTables(binary, setName string) error {
-	exists, err := commandSucceeds(binary, "-w", "-S", firewallGroupName)
-	if err != nil {
-		return err
-	}
+func configureIPTables(binary, setName string, action BlockAction) error {
+	target := "DROP"
 
-	if !exists {
-		err = runCommand(nil, binary, "-w", "-N", firewallGroupName)
+	if action == BlockActionTarpit {
+		err := configureNoTrack(binary, setName)
 		if err != nil {
 			return err
 		}
+
+		target = "TARPIT"
 	}
 
-	err = runCommand(nil, binary, "-w", "-F", firewallGroupName)
+	err := prepareIPTablesChain(binary, "filter", firewallGroupName)
 	if err != nil {
 		return err
 	}
 
-	err = runCommand(nil, binary, "-w", "-A", firewallGroupName, "-p", "tcp", "-m", "set", "--match-set", setName, "src", "-m", "multiport", "--dports", "80,443", "-j", "DROP")
+	err = runCommand(nil, binary, "-w", "-A", firewallGroupName, "-p", "tcp", "-m", "set", "--match-set", setName, "src", "-m", "multiport", "--dports", "80,443", "-j", target)
 	if err != nil {
 		return err
 	}
@@ -136,26 +137,13 @@ func configureIPTables(binary, setName string) error {
 		return err
 	}
 
-	// Remove duplicate jumps left by previous executions before inserting one clean INPUT entry.
-	for {
-		exists, err := commandSucceeds(binary, "-w", "-C", "INPUT", "-j", firewallGroupName)
-		if err != nil {
-			return err
-		}
-
-		if !exists {
-			break
-		}
-
-		err = runCommand(nil, binary, "-w", "-D", "INPUT", "-j", firewallGroupName)
-		if err != nil {
-			return err
-		}
-	}
-
-	err = runCommand(nil, binary, "-w", "-I", "INPUT", "1", "-j", firewallGroupName)
+	err = replaceIPTablesJump(binary, "filter", "INPUT", firewallGroupName)
 	if err != nil {
 		return err
+	}
+
+	if action != BlockActionTarpit {
+		return removeNoTrack(binary)
 	}
 
 	return nil
@@ -198,8 +186,37 @@ func removeFirewall() error {
 }
 
 func removeIPTables(binary string) error {
+	err := removeIPTablesChain(binary, "filter", "INPUT", firewallGroupName)
+
+	return errors.Join(err, removeNoTrack(binary))
+}
+
+func prepareIPTablesChain(binary, table, chain string) error {
+	exists, err := commandSucceeds(binary, "-w", "-t", table, "-S", chain)
+	if err != nil {
+		return err
+	}
+
+	if !exists {
+		return runCommand(nil, binary, "-w", "-t", table, "-N", chain)
+	}
+
+	return runCommand(nil, binary, "-w", "-t", table, "-F", chain)
+}
+
+func replaceIPTablesJump(binary, table, parent, chain string) error {
+	err := removeIPTablesJumps(binary, table, parent, chain)
+	if err != nil {
+		return err
+	}
+
+	return runCommand(nil, binary, "-w", "-t", table, "-I", parent, "1", "-j", chain)
+}
+
+func removeIPTablesJumps(binary, table, parent, chain string) error {
+	// Remove duplicate jumps left by previous executions.
 	for {
-		exists, err := commandSucceeds(binary, "-w", "-C", "INPUT", "-j", firewallGroupName)
+		exists, err := commandSucceeds(binary, "-w", "-t", table, "-C", parent, "-j", chain)
 		if err != nil {
 			return err
 		}
@@ -208,13 +225,22 @@ func removeIPTables(binary string) error {
 			break
 		}
 
-		err = runCommand(nil, binary, "-w", "-D", "INPUT", "-j", firewallGroupName)
+		err = runCommand(nil, binary, "-w", "-t", table, "-D", parent, "-j", chain)
 		if err != nil {
 			return err
 		}
 	}
 
-	exists, err := commandSucceeds(binary, "-w", "-S", firewallGroupName)
+	return nil
+}
+
+func removeIPTablesChain(binary, table, parent, chain string) error {
+	err := removeIPTablesJumps(binary, table, parent, chain)
+	if err != nil {
+		return err
+	}
+
+	exists, err := commandSucceeds(binary, "-w", "-t", table, "-S", chain)
 	if err != nil {
 		return err
 	}
@@ -223,12 +249,12 @@ func removeIPTables(binary string) error {
 		return nil
 	}
 
-	err = runCommand(nil, binary, "-w", "-F", firewallGroupName)
+	err = runCommand(nil, binary, "-w", "-t", table, "-F", chain)
 	if err != nil {
 		return err
 	}
 
-	err = runCommand(nil, binary, "-w", "-X", firewallGroupName)
+	err = runCommand(nil, binary, "-w", "-t", table, "-X", chain)
 	if err != nil {
 		return err
 	}

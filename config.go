@@ -12,13 +12,18 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-type PathMatch string
-
 const (
 	PathStartsWith PathMatch = "startswith"
 	PathEndsWith   PathMatch = "endswith"
 	PathContains   PathMatch = "contains"
+
+	BlockActionDrop   BlockAction = "drop"
+	BlockActionTarpit BlockAction = "tarpit"
 )
+
+type PathMatch string
+
+type BlockAction string
 
 type PathScoreRule struct {
 	Match   PathMatch `yaml:"match"`
@@ -27,10 +32,11 @@ type PathScoreRule struct {
 }
 
 type Config struct {
-	AccessLog  AccessLogConfig `yaml:"access_log"`
-	PathRules  []PathScoreRule `yaml:"path_rules"`
-	Whitelist  WhitelistConfig `yaml:"whitelist"`
-	BlockScore uint64          `yaml:"block_score"`
+	AccessLog   AccessLogConfig `yaml:"access_log"`
+	PathRules   []PathScoreRule `yaml:"path_rules"`
+	Whitelist   WhitelistConfig `yaml:"whitelist"`
+	BlockScore  uint64          `yaml:"block_score"`
+	BlockAction BlockAction     `yaml:"block_action"`
 }
 
 type AccessLogConfig struct {
@@ -77,6 +83,12 @@ func LoadConfig(path string) (config Config, returnErr error) {
 }
 
 func validateConfig(config Config) error {
+	switch config.BlockAction {
+	case "", BlockActionDrop, BlockActionTarpit:
+	default:
+		return fmt.Errorf("unsupported block_action %q: expected drop or tarpit", config.BlockAction)
+	}
+
 	for i, rule := range config.PathRules {
 		if rule.Pattern == "" {
 			return fmt.Errorf("path score rule %d has an empty pattern", i+1)
