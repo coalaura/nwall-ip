@@ -6,7 +6,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   project_name: nwall_ip
@@ -55,7 +55,7 @@ jobs:
         go build \
           -trimpath \
           -buildvcs=false \
-          -ldflags "-s -w -X 'main.Version=${{ github.ref_name }}'" \
+          -ldflags "-s -w -X 'main.Version=${GITHUB_REF_NAME}'" \
           -o "bin/${{ env.project_name }}-${{ matrix.goos }}-${{ matrix.goarch }}" .
 
     - name: Upload Artifact
@@ -65,6 +65,8 @@ jobs:
         path: bin/*
 
   release:
+    permissions:
+      contents: write
     needs: build
     runs-on: ubuntu-latest
     steps:
